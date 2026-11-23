@@ -515,6 +515,18 @@
         </div>
         <div id="config-lista" class="space-y-3"></div>
       </div>
+      <div class="panel rounded-xl p-5">
+        <h2 class="font-semibold mb-1">Dias duplicados na virada da meia-noite</h2>
+        <p class="text-sm text-[var(--text-dim)] mb-3">
+          Um erro antigo, já corrigido, criava cópias das movimentações de 00:00–00:29 em dias anteriores (ex.: um domingo sem operação).
+          Procura na base toda os dias que só têm essas cópias — as mesmas movimentações já estão no dia certo — e permite removê-los.
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-procurar-duplicados" type="button" class="border border-[var(--border)] bg-white text-sm font-semibold rounded-lg px-4 py-2 hover:bg-[var(--panel-2)] transition">Procurar dias duplicados</button>
+          <button id="btn-remover-duplicados" type="button" class="hidden bg-[var(--danger)] text-white text-sm font-semibold rounded-lg px-4 py-2 hover:brightness-110 transition">Remover</button>
+        </div>
+        <div id="duplicados-resultado" class="text-sm mt-3"></div>
+      </div>
     </section>
 
   </main>
@@ -3513,6 +3525,49 @@ function montarApp(){
     if (removidos.length) await removerResumos(removidos);
     return removidos;
   }
+
+  // Configurações › Dias duplicados: varre a base toda. Um dia é cópia quando TODAS as movimentações dele
+  // são de 00:00–00:29 e TODAS também estão salvas num dia posterior do mesmo operador (o dia certo).
+  let duplicadosAchados = [];
+  async function procurarDiasDuplicados() {
+    const snap = await getDocs(query(collection(db, 'indicadores_diarios')));
+    const porOp = new Map();
+    snap.docs.forEach(d => { const x = d.data(); if (!porOp.has(x.operador)) porOp.set(x.operador, []); porOp.get(x.operador).push({ ...x, id: d.id || `${slug(x.operador)}_${x.data}` }); });
+    const achados = [];
+    for (const [operador, dias] of porOp) {
+      const ondeEsta = new Map();
+      for (const d of dias) for (const m of d.movimentos || []) { const k = String(m.id); if (!ondeEsta.has(k)) ondeEsta.set(k, []); ondeEsta.get(k).push(d.data); }
+      for (const d of dias) {
+        const movs = d.movimentos || [];
+        if (!movs.length || !movs.every(m => m.hora < LIMITE_VIRADA_DIA_SEG)) continue;
+        if (movs.every(m => ondeEsta.get(String(m.id)).some(dt => dt > d.data))) achados.push({ docId: d.id, operador, data: d.data, qtd: movs.length });
+      }
+    }
+    return achados.sort((a, b) => a.operador.localeCompare(b.operador) || a.data.localeCompare(b.data));
+  }
+  $('#btn-procurar-duplicados').addEventListener('click', async () => {
+    const out = $('#duplicados-resultado'), rem = $('#btn-remover-duplicados');
+    out.textContent = 'Procurando…'; rem.classList.add('hidden');
+    try {
+      duplicadosAchados = await procurarDiasDuplicados();
+      if (!duplicadosAchados.length) { out.innerHTML = '<span style="color:var(--ok)">Nenhum dia duplicado encontrado.</span>'; return; }
+      out.innerHTML = `<p class="mb-1">${duplicadosAchados.length} dia(s) duplicado(s):</p><ul class="list-disc pl-5 text-[var(--text-dim)]">`
+        + duplicadosAchados.map(a => `<li>${String(a.operador).replace(/</g, '&lt;')} — ${formatDataBR(a.data)} (${a.qtd} movimentação(ões) copiada(s))</li>`).join('') + '</ul>';
+      rem.textContent = `Remover ${duplicadosAchados.length} dia(s)`; rem.classList.remove('hidden');
+    } catch (e) { console.error(e); out.innerHTML = '<span style="color:var(--danger)">Não foi possível procurar. Tente de novo.</span>'; }
+  });
+  $('#btn-remover-duplicados').addEventListener('click', async () => {
+    const out = $('#duplicados-resultado'), rem = $('#btn-remover-duplicados');
+    if (!duplicadosAchados.length) return;
+    rem.disabled = true;
+    try {
+      for (const a of duplicadosAchados) await deleteDoc(doc(db, 'indicadores_diarios', a.docId));
+      await removerResumos(duplicadosAchados.map(a => ({ operador: a.operador, data: a.data })));
+      out.innerHTML = `<span style="color:var(--ok)">${duplicadosAchados.length} dia(s) duplicado(s) removido(s). Atualize o Dashboard (Buscar) para ver.</span>`;
+      duplicadosAchados = []; rem.classList.add('hidden');
+    } catch (e) { console.error(e); out.innerHTML = '<span style="color:var(--danger)">Erro ao remover. Tente de novo.</span>'; }
+    finally { rem.disabled = false; }
+  });
 
   // Junta as movimentações do arquivo atual com as que já estavam salvas em
   // cada dia tocado (evitando perder dado de um upload parcial), deduplicando

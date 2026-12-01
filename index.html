@@ -23,7 +23,7 @@
   #area-impressao{display:none;}
   @media print {
     @page { size: A4 portrait; margin: 10mm; }
-    body.imprimindo, body.imprimindo html { background:#fff !important; }
+    html, body.imprimindo { background:#fff !important; }
     body.imprimindo > *:not(#area-impressao) { display:none !important; }
     body.imprimindo #area-impressao { display:block !important; color:#111; font-family:'Inter',system-ui,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     #area-impressao .imp-cab { border-bottom:1.5pt solid #f5a623; padding-bottom:3mm; margin-bottom:5mm; }
@@ -32,6 +32,8 @@
     #area-impressao .imp-bloco { break-inside:avoid; margin-bottom:5mm; }
     #area-impressao .imp-bloco h2 { font-size:10pt; font-weight:600; margin:0 0 2mm; }
     #area-impressao .imp-bloco img { display:block; width:100%; height:auto; }
+    #area-impressao .imp-eq { margin-bottom:2.5mm; }
+    #area-impressao .imp-eq h2 { margin-bottom:1mm; }
     #area-impressao .imp-tabela h2 { font-size:10pt; font-weight:600; margin:0 0 2mm; }
     #area-impressao table { width:100%; border-collapse:collapse; font-size:6.8pt; white-space:normal; }
     #area-impressao thead { display:table-header-group; }
@@ -764,6 +766,16 @@
         </div>
         <button id="exp-eq-buscar" class="bg-[var(--accent)] text-black font-semibold text-sm rounded-lg px-4 py-2 hover:brightness-110 transition">Buscar</button>
         <button id="exp-eq-hoje" type="button" class="border border-[var(--accent)] text-[var(--text)] font-semibold text-sm rounded-lg px-4 py-2 hover:bg-[var(--accent)]/15 transition" title="Mostra só os dados do dia atual">Métricas do dia</button>
+        <div>
+          <label class="block text-xs text-[var(--text-dim)] mb-1" for="exp-eq-colab">Colaborador</label>
+          <select id="exp-eq-colab" class="rounded-lg px-3 py-2 text-sm max-w-[220px]" title="Mostra só o nome do colaborador escolhido; os dados dos demais continuam, sem nome">
+            <option value="">Todos os nomes</option>
+          </select>
+        </div>
+        <button id="exp-eq-imprimir" type="button" title="Imprime em folha A4 o período e os 4 gráficos por colaborador" class="border border-[var(--border)] bg-white text-sm font-semibold rounded-lg px-4 py-2 hover:bg-[var(--panel-2)] transition flex items-center gap-1.5">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Imprimir
+        </button>
         <div id="exp-eq-carregando" class="hidden spinner"></div>
         <p class="text-xs text-[var(--text-dim)] ml-auto">Compara os colaboradores entre si. Abre no mês atual. Só listas concluídas entram.</p>
       </div>
@@ -2887,6 +2899,7 @@ function montarApp(){
   }
   ['#exp-eq-inicio', '#exp-eq-fim'].forEach(id => $(id).addEventListener('change', expEqMarcarHoje));
   $('#exp-eq-turno').addEventListener('change', () => { if (expEqDados) expEqRender(); });
+  $('#exp-eq-colab').addEventListener('change', () => { if (expEqDados) expEqRender(); });
   $('#exp-eq-matriz-cab').addEventListener('click', (e) => {
     const b = e.target.closest('[data-exp-dia]');
     if (b) expAbrirHistoricoDia(b.dataset.expDia, { turno: $('#exp-eq-turno').value, separador: '__todos__' });
@@ -2923,6 +2936,20 @@ function montarApp(){
         metaVol: eh && p.metaVolSoma ? p.metaVolSoma : null, metaVH: eh && p.mvhT > 0 ? p.mvhP / p.mvhT : null };
     }).sort((a, b) => b.volumes - a.volumes || a.nome.localeCompare(b.nome, 'pt-BR'));
 
+    // Colaborador escolhido: só o nome dele aparece; os demais continuam nos gráficos e tabelas, sem nome
+    {
+      const sel = $('#exp-eq-colab'), atual = sel.value;
+      const nomesLista = lista.map(p => p.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      if (atual && !nomesLista.includes(atual)) nomesLista.push(atual); // continua na lista mesmo sem dados no período
+      sel.innerHTML = '<option value="">Todos os nomes</option>' + nomesLista.map(n => `<option value="${expEsc(n)}">${expEsc(n)}</option>`).join('');
+      sel.value = atual;
+    }
+    const destaque = $('#exp-eq-colab').value;
+    const oculto = (nm) => !!destaque && nm !== destaque;
+    const NOME_OCULTO = 'Colaborador';
+    const nomeVis = (nm) => oculto(nm) ? NOME_OCULTO : nm;
+    const nomesCurtosVis = (arr) => { const c = expNomesCurtos(arr); return arr.map((nm, i) => oculto(nm) ? '' : c[i]); };
+
     const temDados = lista.length > 0;
     $('#exp-eq-vazio').classList.toggle('hidden', temDados);
     $('#exp-eq-conteudo').classList.toggle('hidden', !temDados);
@@ -2949,10 +2976,10 @@ function montarApp(){
     $('#exp-eq-k-volhora-sub').textContent = 'Volumes ÷ tempo de execução das listas';
     const maior = lista[0];
     $('#exp-eq-k-maior').textContent = expFmtNum(maior.volumes);
-    $('#exp-eq-k-maior-sub').textContent = `${maior.nome} · ${maior.dias} dia(s)`;
+    $('#exp-eq-k-maior-sub').textContent = `${nomeVis(maior.nome)} · ${maior.dias} dia(s)`;
     const comVH = lista.filter(p => p.vh !== null).sort((a, b) => b.vh - a.vh);
     $('#exp-eq-k-melhor').textContent = comVH.length ? expFmtNum(comVH[0].vh, 1) : '–';
-    $('#exp-eq-k-melhor-sub').textContent = comVH.length ? `${comVH[0].nome} · ${expFmtNum(comVH[0].listas)} lista(s)` : '';
+    $('#exp-eq-k-melhor-sub').textContent = comVH.length ? `${nomeVis(comVH[0].nome)} · ${expFmtNum(comVH[0].listas)} lista(s)` : '';
 
     // ---- histórico mensal da equipe (últimos 12 meses; vale o Turno, não o período) ----
     $('#exp-eq-mensal').classList.toggle('hidden', soHoje || !expHistMensalDias);
@@ -2980,7 +3007,8 @@ function montarApp(){
       const totalPessoa = {};
       chaves.forEach(k => Object.entries(porMes[k].pessoas).forEach(([nm, p]) => { totalPessoa[nm] = (totalPessoa[nm] || 0) + p.vol; }));
       const ranking = Object.keys(totalPessoa).sort((a, b) => totalPessoa[b] - totalPessoa[a] || a.localeCompare(b, 'pt-BR'));
-      const top = ranking.slice(0, 10), outros = ranking.slice(10);
+      let top = ranking.slice(0, 10), outros = ranking.slice(10);
+      if (destaque && outros.includes(destaque)) { top = [...top.slice(0, 9), destaque]; outros = ranking.filter(nm => !top.includes(nm)); }
       const corPessoa = (nm) => PALETA_OPERADORES[top.indexOf(nm) % PALETA_OPERADORES.length];
       corNome = (nm, i) => top.includes(nm) ? corPessoa(nm) : PALETA_OPERADORES[(top.length + i) % PALETA_OPERADORES.length];
       const hojeMes = expDiaAtual().slice(0, 7);
@@ -3002,7 +3030,7 @@ function montarApp(){
       } };
       const legendaMeta = (rotulo) => ({ type: 'line', label: rotulo, data: [], showLine: false, borderColor: '#111827', backgroundColor: '#111827', pointStyle: 'line', pointBorderColor: '#111827', pointBorderWidth: 3, pointRadius: 8 });
       const maxAlto = (ds) => Math.max(0, ...ds.flatMap(d => [...d.data, ...(d.metaBarra || [])].filter(v => typeof v === 'number')));
-      const dsVol = top.map(nm => ({ type: 'bar', label: nm, data: chaves.map(k => volPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].meta : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
+      const dsVol = top.map(nm => ({ type: 'bar', label: nomeVis(nm), data: chaves.map(k => volPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].meta : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
       if (outros.length) dsVol.push({ type: 'bar', label: 'Outros', data: chaves.map(k => { const v = outros.reduce((a, nm) => a + (volPessoa(k, nm) || 0), 0); return v || null; }), backgroundColor: '#94a3b8', maxBarThickness: 40, order: 1 });
       if (dsVol.some(d => (d.metaBarra || []).some(v => v))) dsVol.push(legendaMeta('Capacidade do mês (traço em cada coluna)'));
       const oVol = baseOptions((v) => expFmtNum(v));
@@ -3013,27 +3041,30 @@ function montarApp(){
         label: (c) => { if (!c.parsed.y) return null; const mt = c.dataset.metaBarra && c.dataset.metaBarra[c.dataIndex]; return `${c.dataset.label}: ${expFmtNum(c.parsed.y)}${mt ? ` (capacidade ${expFmtNum(mt)})` : ''}`; },
         footer: (it) => { const k = chaves[it[0].dataIndex]; const tot = Object.values(porMes[k].pessoas).reduce((a, p) => a + p.vol, 0); return `Total da equipe no mês: ${expFmtNum(tot)} · ${porMes[k].dias.size} dia(s) com listas`; },
       } };
+      const semNomeNaLegenda = (o) => { if (destaque) o.plugins.legend = { ...(o.plugins.legend || {}), labels: { ...((o.plugins.legend || {}).labels || {}), filter: (it) => it.text !== NOME_OCULTO } }; };
+      semNomeNaLegenda(oVol);
       desenharGrafico('exp-eq-chart-mes-vol', { type: 'bar', data: { labels: rot, datasets: dsVol }, options: oVol, plugins: [metaNasColunas] });
 
       const vhPessoa = (k, nm) => { const p = porMes[k].pessoas[nm]; return p && p.t > 0 ? Math.round(p.vct / (p.t / 3600) * 10) / 10 : null; };
-      const dsVH = top.map(nm => ({ type: 'bar', label: nm, data: chaves.map(k => vhPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].metaVH : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
+      const dsVH = top.map(nm => ({ type: 'bar', label: nomeVis(nm), data: chaves.map(k => vhPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].metaVH : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
       if (dsVH.some(d => d.metaBarra.some(v => v))) dsVH.push(legendaMeta('Meta volumes/hora (traço em cada coluna)'));
       const oVH = baseOptions((v) => expFmtNum(v, 1));
       oVH.scales.y.beginAtZero = true; oVH.scales.y.suggestedMax = maxAlto(dsVH) * 1.06;
       oVH.scales.y.title = { display: true, text: 'Volumes por hora', color: '#8b93a3' };
       oVH.interaction = { mode: 'index', intersect: false };
       oVH.plugins.tooltip = { callbacks: { label: (c) => { if (c.parsed.y === null || c.parsed.y === undefined) return null; const mt = c.dataset.metaBarra && c.dataset.metaBarra[c.dataIndex]; return `${c.dataset.label}: ${expFmtNum(c.parsed.y, 1)}${mt ? ` (meta ${expFmtNum(mt, 1)})` : ''}`; } } };
+      semNomeNaLegenda(oVH);
       desenharGrafico('exp-eq-chart-mes-volhora', { type: 'bar', data: { labels: rot, datasets: dsVH }, options: oVH, plugins: [metaNasColunas] });
     }
 
     // ---- gráficos ----
-    const nomes = expNomesCurtos(lista.map(p => p.nome));
+    const nomes = nomesCurtosVis(lista.map(p => p.nome));
     const opcoes = (tituloEixo, casas, base = lista) => {
       const o = baseOptions((v) => expFmtNum(v, casas));
       o.scales.y.beginAtZero = true;
       o.scales.y.title = { display: true, text: tituloEixo, color: '#8b93a3' };
       o.interaction = { mode: 'index', intersect: false }; // passar o mouse na coluna (mesmo pequena) mostra o nome completo
-      o.plugins.tooltip = { callbacks: { title: (it) => base[it[0].dataIndex].nome, label: (c) => `${c.dataset.label}: ${expFmtNum(c.parsed.y, casas)}` } };
+      o.plugins.tooltip = { callbacks: { title: (it) => nomeVis(base[it[0].dataIndex].nome), label: (c) => `${c.dataset.label}: ${expFmtNum(c.parsed.y, casas)}` } };
       return o;
     };
     const tracoMeta = (label, data, cor) => ({
@@ -3051,7 +3082,7 @@ function montarApp(){
     });
     // volumes por hora: do maior para o menor (quem não tem horas fica no fim)
     const listaVH = [...lista].sort((a, b) => (b.vh ?? -1) - (a.vh ?? -1) || a.nome.localeCompare(b.nome, 'pt-BR'));
-    const nomesVH = expNomesCurtos(listaVH.map(p => p.nome));
+    const nomesVH = nomesCurtosVis(listaVH.map(p => p.nome));
     desenharGrafico('exp-eq-chart-volhora', {
       type: 'bar',
       data: { labels: nomesVH, datasets: [
@@ -3064,6 +3095,7 @@ function montarApp(){
     oDia.scales.x.stacked = true; oDia.scales.y.stacked = true; oDia.scales.y.beginAtZero = true;
     oDia.scales.y.title = { display: true, text: 'Volumes no dia', color: '#8b93a3' };
     oDia.interaction = { mode: 'index', intersect: false };
+    if (destaque) oDia.plugins.legend = { ...(oDia.plugins.legend || {}), labels: { ...((oDia.plugins.legend || {}).labels || {}), filter: (it) => it.text !== NOME_OCULTO } };
     oDia.plugins.tooltip = { callbacks: {
       label: (c) => c.parsed.y ? `${c.dataset.label}: ${expFmtNum(c.parsed.y)}` : null,
       footer: (it) => `Total do dia: ${expFmtNum(it.reduce((a, i) => a + (i.parsed.y || 0), 0))}`,
@@ -3071,7 +3103,7 @@ function montarApp(){
     desenharGrafico('exp-eq-chart-dia', {
       type: 'bar',
       data: { labels: datas.map(formatDataBR), datasets: lista.map((p, i) => ({
-        label: p.nome, data: datas.map(dt => p.porDia[dt] ?? null), backgroundColor: corNome(p.nome, i), maxBarThickness: 56,
+        label: nomeVis(p.nome), data: datas.map(dt => p.porDia[dt] ?? null), backgroundColor: corNome(p.nome, i), maxBarThickness: 56,
       })) },
       options: oDia,
     });
@@ -3083,7 +3115,7 @@ function montarApp(){
       <th class="py-2 pl-3 font-medium text-right">Total</th></tr>`;
     const totDia = (dt) => lista.reduce((a, p) => a + (p.porDia[dt] || 0), 0);
     $('#exp-eq-matriz').innerHTML = lista.map(p => `<tr class="border-b border-[var(--border)]/50">
-        <td class="py-1.5 pr-3 sticky left-0 bg-[var(--panel)]">${expEsc(p.nome)}${p.eh ? '' : ' <span class="text-[10px] text-[var(--warn)]">(não separador)</span>'}</td>
+        <td class="py-1.5 pr-3 sticky left-0 bg-[var(--panel)]">${oculto(p.nome) ? `<span class="text-[var(--text-dim)]">${NOME_OCULTO}</span>` : expEsc(p.nome)}${p.eh ? '' : ' <span class="text-[10px] text-[var(--warn)]">(não separador)</span>'}</td>
         ${datas.map(dt => p.porDia[dt] === undefined ? '<td class="py-1.5 px-2 font-mono text-right text-[var(--text-dim)]">–</td>' : `<td class="py-1.5 px-2 font-mono text-right">${expFmtNum(p.porDia[dt])}</td>`).join('')}
         <td class="py-1.5 pl-3 font-mono text-right font-semibold">${expFmtNum(p.volumes)}</td></tr>`).join('')
       + `<tr class="border-t border-[var(--border)] font-semibold">
@@ -4923,13 +4955,13 @@ function montarApp(){
   // ---------- Impressão A4 do Dashboard ----------
   // Monta uma área só com o que sai no papel (cabeçalho, 2 gráficos e o detalhamento diário),
   // imprime em folha A4 e remove a área em seguida.
-  function imagemDoGrafico(id) {
+  function imagemDoGrafico(id, larg = 760, alt = 300) {
     const c = window.Chart && Chart.getChart(id);
     if (!c || !c.canvas.offsetParent) return null;
     const antes = c.options.devicePixelRatio;
     try {
       c.stop(); // termina qualquer animação em andamento antes de redimensionar
-      c.options.devicePixelRatio = 3; c.resize(760, 300); // tamanho próprio do papel (largura útil do A4) e mais nítido
+      c.options.devicePixelRatio = 3; c.resize(larg, alt); // tamanho próprio do papel (largura útil do A4) e mais nítido
       c.update('none'); c.stop(); c.draw(); // desenha já, sem esperar animação
       const t = document.createElement('canvas'); t.width = c.canvas.width; t.height = c.canvas.height;
       const x = t.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, t.width, t.height); x.drawImage(c.canvas, 0, 0);
@@ -4967,6 +4999,33 @@ function montarApp(){
     window.print();
   }
   $('#btn-dash-imprimir').addEventListener('click', imprimirDashboard);
+
+  // Impressão A4 do Dashboard Equipe: período, turno, colaborador escolhido e os 4 gráficos por colaborador
+  async function imprimirEquipe() {
+    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    if (!expEqDados || $('#exp-eq-conteudo').classList.contains('hidden')) { toast('Não há dados no período para imprimir. Clique em Buscar primeiro.', 'erro'); return; }
+    const { inicio, fim } = expEqDados;
+    const periodo = inicio === fim ? formatDataBR(inicio) : `${formatDataBR(inicio)} a ${formatDataBR(fim)}`;
+    const turno = $('#exp-eq-turno').selectedOptions[0].text, colab = $('#exp-eq-colab').value;
+    const titulo = (id) => document.getElementById(id).closest('.panel').querySelector('p.text-sm').textContent.trim();
+    const graficos = ['exp-eq-chart-vol', 'exp-eq-chart-volhora', 'exp-eq-chart-mes-vol', 'exp-eq-chart-mes-volhora']
+      .map(id => [titulo(id) + (id.includes('-mes-') ? ' (últimos 12 meses)' : ''), imagemDoGrafico(id, 760, 222)]).filter(g => g[1]);
+    const area = document.createElement('div');
+    area.id = 'area-impressao';
+    area.innerHTML = `
+      <div class="imp-cab"><h1>Controle de Operação — Expedição · Dashboard Equipe</h1>
+        <p>Período: <b>${periodo}</b> · ${esc(turno)}${colab ? ` · Colaborador: <b>${esc(colab)}</b>` : ''} · Impresso em ${new Date().toLocaleString('pt-BR')}</p></div>
+      ${graficos.map(([t, img]) => `<div class="imp-bloco imp-eq"><h2>${esc(t)}</h2><img src="${img}" alt="${esc(t)}"></div>`).join('')}`;
+    document.body.appendChild(area);
+    document.body.classList.add('imprimindo');
+    const tituloAntes = document.title;
+    document.title = `Expedição Equipe — ${periodo.replace(/\//g, '-')}${colab ? ' — ' + colab : ''}`;
+    const limpar = () => { document.body.classList.remove('imprimindo'); area.remove(); document.title = tituloAntes; window.removeEventListener('afterprint', limpar); };
+    window.addEventListener('afterprint', limpar);
+    await Promise.all([...area.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+    window.print();
+  }
+  $('#exp-eq-imprimir').addEventListener('click', imprimirEquipe);
 
   $('#btn-baixar-excel').addEventListener('click', () => {
     if (!linhasDashboardAtuais.length) {

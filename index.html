@@ -2334,6 +2334,7 @@ function montarApp(){
     afterDatasetsDraw(chart) {
       const { ctx } = chart;
       chart.data.datasets.forEach((dataset, di) => {
+        if (!chart.isDatasetVisible(di)) return; // escondido pela legenda: sem número
         if (dataset.type === 'line') {
           // linha com valores nos pontos (só quando há espaço entre eles; senão, vale o mouse)
           if (!dataset.rotuloPontos) return;
@@ -3043,10 +3044,10 @@ function montarApp(){
       } };
       const semNomeNaLegenda = (o) => { if (destaque) o.plugins.legend = { ...(o.plugins.legend || {}), labels: { ...((o.plugins.legend || {}).labels || {}), filter: (it) => it.text !== NOME_OCULTO } }; };
       semNomeNaLegenda(oVol);
-      desenharGrafico('exp-eq-chart-mes-vol', { type: 'bar', data: { labels: rot, datasets: dsVol }, options: oVol, plugins: [metaNasColunas] });
+      desenharGrafico('exp-eq-chart-mes-vol', { type: 'bar', data: { labels: rot, datasets: dsVol }, options: oVol, plugins: [metaNasColunas, expRotulosVolumes] });
 
       const vhPessoa = (k, nm) => { const p = porMes[k].pessoas[nm]; return p && p.t > 0 ? Math.round(p.vct / (p.t / 3600) * 10) / 10 : null; };
-      const dsVH = top.map(nm => ({ type: 'bar', label: nomeVis(nm), data: chaves.map(k => vhPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].metaVH : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
+      const dsVH = top.map(nm => ({ type: 'bar', rotuloCasas: 1, label: nomeVis(nm), data: chaves.map(k => vhPessoa(k, nm)), metaBarra: chaves.map(k => porMes[k].pessoas[nm] ? porMes[k].pessoas[nm].metaVH : null), backgroundColor: corPessoa(nm), maxBarThickness: 40, order: 1 }));
       if (dsVH.some(d => d.metaBarra.some(v => v))) dsVH.push(legendaMeta('Meta volumes/hora (traço em cada coluna)'));
       const oVH = baseOptions((v) => expFmtNum(v, 1));
       oVH.scales.y.beginAtZero = true; oVH.scales.y.suggestedMax = maxAlto(dsVH) * 1.06;
@@ -3054,7 +3055,7 @@ function montarApp(){
       oVH.interaction = { mode: 'index', intersect: false };
       oVH.plugins.tooltip = { callbacks: { label: (c) => { if (c.parsed.y === null || c.parsed.y === undefined) return null; const mt = c.dataset.metaBarra && c.dataset.metaBarra[c.dataIndex]; return `${c.dataset.label}: ${expFmtNum(c.parsed.y, 1)}${mt ? ` (meta ${expFmtNum(mt, 1)})` : ''}`; } } };
       semNomeNaLegenda(oVH);
-      desenharGrafico('exp-eq-chart-mes-volhora', { type: 'bar', data: { labels: rot, datasets: dsVH }, options: oVH, plugins: [metaNasColunas] });
+      desenharGrafico('exp-eq-chart-mes-volhora', { type: 'bar', data: { labels: rot, datasets: dsVH }, options: oVH, plugins: [metaNasColunas, expRotulosVolumes] });
     }
 
     // ---- gráficos ----
